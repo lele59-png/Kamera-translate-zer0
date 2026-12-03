@@ -1,0 +1,6 @@
+{
+  "name": "LensaKata — Live Kamera Translate Offline",
+  "description": "Aplikasi kamera penerjemah langsung (AR Live Translate) yang bekerja 100% offline dengan OCR lokal, kamus frasa multibahasa, dan dukungan instalasi PWA Android/iOS.",
+  "requestFramePermissions": ["camera", "microphone"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
