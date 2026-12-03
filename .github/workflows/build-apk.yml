@@ -19,7 +19,7 @@ jobs:
     env:
       APP_VERSION_CODE: ${{ github.run_number }}
       APP_VERSION_NAME: "1.0.${{ github.run_number }}"
-      APK_NAME: "Restoration-for-real-life-game-from-zero-1.0.${{ github.run_number }}.apk"
+      APK_NAME: "LensaKata-1.0.${{ github.run_number }}.apk"
 
     steps:
       - name: Checkout
@@ -39,23 +39,6 @@ jobs:
       - name: Install dependencies
         run: bun install
 
-      - name: Pasang Capacitor
-        run: |
-          bun add -d @capacitor/cli@7
-          bun add @capacitor/core@7 @capacitor/android@7
-
-      - name: Sediakan capacitor.config.json (jika belum ada)
-        run: |
-          if [ ! -f capacitor.config.json ]; then
-            cat > capacitor.config.json <<'CFG'
-          {
-            "appId": "com.zer0.restoration",
-            "appName": "Restoration for Real Life Game from Zero",
-            "webDir": "dist"
-          }
-          CFG
-          fi
-
       - name: Build web app
         run: bun run build
 
@@ -68,25 +51,7 @@ jobs:
       - name: Sync web assets ke Android
         run: bunx cap sync android
 
-      - name: Tambah permission kamera & mikrofon
-        run: |
-          python3 - <<'PY'
-          import pathlib
-          p = pathlib.Path("android/app/src/main/AndroidManifest.xml")
-          s = p.read_text()
-          needed = [
-              '<uses-permission android:name="android.permission.CAMERA" />',
-              '<uses-permission android:name="android.permission.RECORD_AUDIO" />',
-              '<uses-feature android:name="android.hardware.camera" android:required="false" />',
-          ]
-          block = "".join(f"    {n}\n" for n in needed if n not in s)
-          if block:
-              s = s.replace("<application", block + "    <application", 1)
-              p.write_text(s)
-              print("Permission ditambah")
-          PY
-
-      - name: Pasang ikon, nama & orientasi
+      - name: Pasang nama, izin & orientasi
         run: |
           if [ -d android-res ]; then
             cp -r android-res/* android/app/src/main/res/
@@ -94,24 +59,71 @@ jobs:
 
           STRINGS=android/app/src/main/res/values/strings.xml
           if [ -f "$STRINGS" ]; then
-            sed -i -E 's|<string name="app_name">[^<]*</string>|<string name="app_name">Restoration for Real Life Game from Zero</string>|' "$STRINGS"
-            sed -i -E 's|<string name="title_activity_main">[^<]*</string>|<string name="title_activity_main">Restoration for Real Life Game from Zero</string>|' "$STRINGS"
+            sed -i -E 's|<string name="app_name">[^<]*</string>|<string name="app_name">LensaKata</string>|' "$STRINGS"
+            sed -i -E 's|<string name="title_activity_main">[^<]*</string>|<string name="title_activity_main">LensaKata</string>|' "$STRINGS"
           fi
 
           MANIFEST=android/app/src/main/AndroidManifest.xml
-          if [ -f "$MANIFEST" ]; then
-            if grep -q 'screenOrientation' "$MANIFEST"; then
-              sed -i -E 's|android:screenOrientation="[^"]*"|android:screenOrientation="sensorLandscape"|g' "$MANIFEST"
-            else
-              sed -i 's|<activity|<activity android:screenOrientation="sensorLandscape"|' "$MANIFEST"
+          for PERM in android.permission.CAMERA android.permission.RECORD_AUDIO; do
+            if ! grep -q "$PERM" "$MANIFEST"; then
+              sed -i "s|<application|    <uses-permission android:name=\"$PERM\" />\n    <application|" "$MANIFEST"
             fi
-            grep -n "screenOrientation" "$MANIFEST" || true
+          done
+          if ! grep -q 'screenOrientation' "$MANIFEST"; then
+            sed -i 's|<activity|<activity android:screenOrientation="portrait"|' "$MANIFEST"
           fi
+          grep -n "uses-permission\|screenOrientation" "$MANIFEST" || true
 
-      - name: Pasang skrin tampilan (splash)
+      - name: Set versionCode & versionName
         run: |
-          RES=android/app/src/main/res
-          find "$RES" -name "splash.png" -delete
-          find "$RES" -name "splash.xml" -delete
-          mkdir -p "$RES/drawable" "$RES/drawable-nodpi"
-          cp public/pwa-512x512.png "$RES/drawable-nodpi
+          sed -i -E "s/versionCode [0-9]+/versionCode $APP_VERSION_CODE/" android/app/build.gradle
+          sed -i -E "s/versionName \"[^\"]*\"/versionName \"$APP_VERSION_NAME\"/" android/app/build.gradle
+          grep -E "versionCode|versionName" android/app/build.gradle
+
+      - name: Build APK (unsigned)
+        working-directory: android
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleRelease --no-daemon
+
+      - name: Sign APK
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          STORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_PASS: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          echo "Guna build-tools: $BT"
+          OUT=android/app/build/outputs/apk/release
+          UNSIGNED=$(ls "$OUT"/*-unsigned.apk | head -1)
+
+          echo "$KEYSTORE_B64" | base64 -d > release.jks
+          "$BT/zipalign" -f -p 4 "$UNSIGNED" aligned.apk
+          "$BT/apksigner" sign \
+            --ks release.jks \
+            --ks-key-alias "$KEY_ALIAS" \
+            --ks-pass env:STORE_PASS \
+            --key-pass env:KEY_PASS \
+            --out "$APK_NAME" \
+            aligned.apk
+
+          rm -f release.jks aligned.apk
+          ls -l "$APK_NAME"
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.APK_NAME }}
+          path: ${{ env.APK_NAME }}
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ env.APP_VERSION_NAME }}
+          name: LensaKata ${{ env.APP_VERSION_NAME }}
+          files: ${{ env.APK_NAME }}
+          make_latest: true
+          body: |
+            Build #${{ github.run_number }} dari commit ${{ github.sha }}.
+            Untuk kemas kini, pasang APK ini terus atas versi lama (tak perlu uninstall).
