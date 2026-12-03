@@ -94,11 +94,25 @@ jobs:
           KEY_PASS: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
           BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
-          echo "Guna build-tools: $BT"
           OUT=android/app/build/outputs/apk/release
           UNSIGNED=$(ls "$OUT"/*-unsigned.apk | head -1)
 
-          echo "$KEYSTORE_B64" | base64 -d > release.jks
+          echo "Panjang secret keystore: ${#KEYSTORE_B64}"
+          printf '%s' "$KEYSTORE_B64" | tr -d ' \r\n\t' | base64 -d > release.jks
+          echo "Saiz keystore: $(wc -c < release.jks) bytes"
+          echo "Header keystore (patut bermula 30 82):"
+          od -An -tx1 -N4 release.jks
+
+          if ! keytool -list -keystore release.jks -storepass "$STORE_PASS" > /dev/null 2>&1; then
+            echo "GAGAL: keystore tak boleh dibuka. Secret ANDROID_KEYSTORE_BASE64 atau ANDROID_KEYSTORE_PASSWORD tak sepadan."
+            echo "Jalankan semula Generate Keystore dengan overwrite = true."
+            exit 1
+          fi
+          if ! keytool -list -keystore release.jks -storepass "$STORE_PASS" -alias "$KEY_ALIAS" > /dev/null 2>&1; then
+            echo "GAGAL: alias '$KEY_ALIAS' tak wujud dalam keystore."
+            exit 1
+          fi
+
           "$BT/zipalign" -f -p 4 "$UNSIGNED" aligned.apk
           "$BT/apksigner" sign \
             --ks release.jks \
