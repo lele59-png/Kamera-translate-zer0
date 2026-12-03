@@ -1,0 +1,8 @@
+{
+  "appId": "com.zer0.lensakata",
+  "appName": "LensaKata",
+  "webDir": "dist",
+  "android": {
+    "backgroundColor": "#0B0E14"
+  }
+}
